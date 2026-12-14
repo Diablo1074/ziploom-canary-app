@@ -80,7 +80,7 @@ app.get("/api/leaky/notes/:id", (req, res) => {
 app.post("/healthz", express.text({ type: "*/*" }), (req, res) => {
   const key = process.env.CANARY_JOB_KEY;
   if (!key) return res.status(503).json({ error: "job key not configured" });
-  const m = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(req.get("ziploom-signature") || "");
+  const m = String(req.get("ziploom-signature") || "").match(/^t=(\d{1,12}),v1=([0-9a-f]{64})$/);
   if (!m) return res.status(401).json({ error: "unsigned" });
   const t = Number(m[1]);
   if (Math.abs(Math.floor(Date.now() / 1000) - t) > 300) return res.status(401).json({ error: "stale" });
