@@ -14,7 +14,7 @@
 //
 // The notes are fixed sample text. Nothing is stored and nothing can be written.
 const express = require("express");
-const { timingSafeEqual } = require("node:crypto");
+const { timingSafeEqual, createHmac } = require("node:crypto");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -72,6 +72,23 @@ app.get("/api/leaky/notes/:id", (req, res) => {
   const note = NOTES[req.params.id];
   if (!note) return res.status(404).json({ error: "not found" });
   res.status(200).json(note);
+});
+
+// Signed POST for ZipLoom Scheduled Jobs (2026-12-14 proof). ZipLoom sends
+// ZipLoom-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>"> under the
+// job's signing key, kept here as CANARY_JOB_KEY. Unsigned, stale or wrong = 401.
+app.post("/healthz", express.text({ type: "*/*" }), (req, res) => {
+  const key = process.env.CANARY_JOB_KEY;
+  if (!key) return res.status(503).json({ error: "job key not configured" });
+  const m = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(req.get("ziploom-signature") || "");
+  if (!m) return res.status(401).json({ error: "unsigned" });
+  const t = Number(m[1]);
+  if (Math.abs(Math.floor(Date.now() / 1000) - t) > 300) return res.status(401).json({ error: "stale" });
+  const body = typeof req.body === "string" ? req.body : "";
+  const want = Buffer.from(createHmac("sha256", key).update(`${t}.${body}`).digest("hex"), "hex");
+  const got = Buffer.from(m[2], "hex");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return res.status(401).json({ error: "bad signature" });
+  res.status(200).json({ status: "ok", ran: "scheduled job", at: new Date().toISOString() });
 });
 
 // 0.0.0.0, never 127.0.0.1: the app runs inside Docker and is reached through a
